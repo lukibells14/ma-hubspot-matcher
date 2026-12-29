@@ -2,14 +2,35 @@ import * as XLSX from "xlsx";
 import type { RowObject, SelectionRow, CustomColumn } from "../types";
 import { evaluateCustomColumn } from "./customColumns";
 
+// Excel rejects any cell longer than 32,767 characters, and SheetJS throws
+// instead of writing the file. Long HubSpot fields (e.g. "Associated Contact"
+// on a large parent company) can exceed this, so we shorten them.
+const EXCEL_CELL_LIMIT = 32767;
+const TRUNCATED_SUFFIX = " …[truncated]";
+
+export interface TruncatedCell {
+  row: number; // 1-based data row in the exported sheet
+  column: string;
+  originalLength: number;
+}
+
+function clampCell(value: any, row: number, column: string, log: TruncatedCell[]) {
+  if (typeof value === "string" && value.length > EXCEL_CELL_LIMIT) {
+    log.push({ row, column, originalLength: value.length });
+    return value.slice(0, EXCEL_CELL_LIMIT - TRUNCATED_SUFFIX.length) + TRUNCATED_SUFFIX;
+  }
+  return value;
+}
+
 export function exportSelectionsToXlsx(
   selections: SelectionRow[],
   maFields: string[],
   hubFields: string[],
   filename = "ma_hubspot_matches.xlsx",
   customColumns: CustomColumn[] = [],
-) {
-  const rows = selections.map((sel) => {
+): TruncatedCell[] {
+  const truncated: TruncatedCell[] = [];
+  const rows = selections.map((sel, i) => {
     const out: Record<string, any> = {};
 
     out["match_status"] = sel.selectionType === "no_match" ? "No Match" : "Matched";
@@ -28,6 +49,7 @@ export function exportSelectionsToXlsx(
       for (const col of customColumns) out[col.name] = "";
     }
 
+    for (const key of Object.keys(out)) out[key] = clampCell(out[key], i + 1, key, truncated);
     return out;
   });
 
@@ -53,6 +75,7 @@ export function exportSelectionsToXlsx(
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, "Matches");
   XLSX.writeFile(wb, filename);
+  return truncated;
 }
 
 export function exportRemainingToCsv(rows: RowObject[], columns: string[], filename = "remaining_ma.csv") {

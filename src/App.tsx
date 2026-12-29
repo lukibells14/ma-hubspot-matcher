@@ -477,15 +477,34 @@ export default function App() {
   const previousSelection = selections.find((s) => s.maIndex === currentIndex);
 
   const handleExport = (xlsxName: string, csvName: string) => {
-    exportSelectionsToXlsx(selections, maCols, hubCols, `${xlsxName}.xlsx`, customColumns);
+    try {
+      const truncated = exportSelectionsToXlsx(selections, maCols, hubCols, `${xlsxName}.xlsx`, customColumns);
 
-    if (stage !== "done") {
-      const reviewedIndices = new Set(selections.map((s) => s.maIndex));
-      const remainingRows = maRows.filter((_, i) => !reviewedIndices.has(i));
-      exportRemainingToCsv(remainingRows, maCols, `${csvName}.csv`);
+      if (stage !== "done") {
+        const reviewedIndices = new Set(selections.map((s) => s.maIndex));
+        const remainingRows = maRows.filter((_, i) => !reviewedIndices.has(i));
+        exportRemainingToCsv(remainingRows, maCols, `${csvName}.csv`);
+      }
+
+      setExportModalOpen(false);
+
+      if (truncated.length > 0) {
+        console.warn("Cells shortened to fit Excel's 32,767-character limit:", truncated);
+        const list = truncated
+          .slice(0, 5)
+          .map((t) => `• Row ${t.row}, ${t.column} (${t.originalLength.toLocaleString()} chars)`)
+          .join("\n");
+        const more = truncated.length > 5 ? `\n…and ${truncated.length - 5} more (see console)` : "";
+        alert(
+          `Export complete. ${truncated.length} cell(s) were longer than Excel allows and were shortened:\n\n${list}${more}`,
+        );
+      }
+    } catch (err) {
+      console.error("Export failed:", err);
+      alert(
+        `Export failed: ${err instanceof Error ? err.message : String(err)}\n\nYour progress is still here. Don't refresh the page.`,
+      );
     }
-
-    setExportModalOpen(false);
   };
 
   return (
